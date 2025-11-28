@@ -1,0 +1,398 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+  output     = "@/lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/**
+ * generator client {
+ * provider = "prisma-client"
+ * output   = "../lib/generated/prisma"
+ * }
+ * datasource db {
+ * provider = "postgresql"
+ * url      = env("DATABASE_URL")
+ * }
+ */
+// schema.prisma
+// Fichier: schema.prisma
+// Responsabilités: Schéma complet pour application de gestion de projet agile
+// - Authentification multi-provider (Better-Auth)
+// - Organisations hiérarchiques avec RBAC
+// - Gestion Scrum/Agile (Items, Sprints, Teams)
+// - Collaboration (Comments, Notifications)
+// - Audit et traçabilité complète
+// - Gestion de fichiers avec versioning
+
+/////////////////////////////
+/////   Better Auth     /////
+/////////////////////////////
+
+model User {
+  id            String    @id
+  name          String //pseudo 
+  email         String
+  emailVerified Boolean
+  image         String?
+  role          String    @default("USER") // ADMIN, USER, DEV
+  createdAt     DateTime
+  updatedAt     DateTime
+  sessions      Session[]
+  accounts      Account[]
+  profil        Profile?
+
+  organizations OrganizationMember[]
+  posts         Post[]
+  comments      Comment[]
+  notifications Notification[]
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime
+  updatedAt DateTime
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime
+  updatedAt             DateTime
+
+  @@map("account")
+}
+
+model Verification {
+  id         String    @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime?
+  updatedAt  DateTime?
+
+  @@map("verification")
+}
+
+///////////////////////////
+/////     profile     /////
+///////////////////////////
+
+model Profile {
+  id        String   @id
+  bio       String?
+  firstName String?
+  lastName  String?
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime
+  updatedAt DateTime
+
+  @@map("profile")
+}
+
+////////////////////////////////
+/////     organisation     /////
+////////////////////////////////
+
+model Organization {
+  id          String               @id @default(uuid())
+  name        String
+  order       Int                  @default(0) // Pour tri personnalisé 
+  slug        String?              @unique
+  category    String?
+  logo        String?
+  description String?
+  website     String?
+  metadata    String? // JSON pour données supplémentaires
+  createdAt   DateTime             @default(now())
+  parentId    String?
+  parent      Organization?        @relation("OrganizationHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children    Organization[]       @relation("OrganizationHierarchy")
+  members     OrganizationMember[]
+
+  //  invitations  Invitation[]
+
+  @@map("organization")
+}
+
+model OrganizationMember {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  role           String   @default("MEMBER") // OWNER, CONTRIBUTOR, MEMBER, VIEWER, CUSTOM
+  permissions    String[] // Permissions granulaires
+  joinedAt       DateTime @default(now())
+  invitedBy      String?
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, organizationId])
+  @@index([userId])
+  @@index([organizationId])
+  @@index([role])
+  @@map("organization_member")
+}
+
+////////////////////////
+/////     item     /////
+////////////////////////
+
+model Project {
+  id          String  @id @default(cuid())
+  name        String
+  order       Int     @default(0) // Pour tri personnalisé
+  description String?
+  status      String  @default("ACTIVE") // ACTIVE, ARCHIVED, COMPLETED
+
+  // Métadonnées
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items Item[] // Les items associés à ce projet
+  files File[] // Fichiers associés au projet
+
+  @@index([name])
+  @@map("projects")
+}
+
+model Item {
+  id          String  @id @default(cuid())
+  type        String //EPIC, USER_STORY, FEATURE, TASK
+  title       String
+  order       Int     @default(0) // Pour tri personnalisé
+  description String?
+  status      String  @default("BACKLOG") // BACKLOG, TODO, IN_PROGRESS, REVIEW, DONE, ARCHIVED, BLOCKED
+  priority    String  @default("MEDIUM") //  LOW, MEDIUM, HIGH, URGENT
+
+  // Relations réflexives pour la hiérarchie
+  parentId String? @map("parentId")
+  parent   Item?   @relation("ItemHierarchy", fields: [parentId], references: [id])
+  children Item[]  @relation("ItemHierarchy")
+
+  // Relation avec le projet
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+
+  // Relation avec Sprint
+  sprintId String?
+  sprint   Sprint? @relation(fields: [sprintId], references: [id])
+
+  // Relation avec les fichiers
+  files File[] // Fichiers attachés à cet item
+
+  // Métadonnées
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  // Pour faciliter les requêtes
+  epicId String? // Référence à l'épic racine
+  depth  Int?    @default(0) // Niveau dans la hiérarchie
+
+  // Estimation et suivi
+  storyPoints Int? // Points de story pour les user stories
+  estimate    Int? // Estimation en heures pour les tasks
+  actualTime  Int? // Temps réel passé en heures
+
+  @@index([parentId])
+  @@index([type])
+  @@index([epicId])
+  @@index([depth])
+  @@index([sprintId])
+  @@index([status])
+  @@map("items")
+}
+
+model Sprint {
+  id    String  @id @default(cuid())
+  name  String
+  goal  String?
+  order Int?    @default(0) // Pour tri personnalisé
+
+  // Période du sprint
+  startDate DateTime
+  endDate   DateTime
+
+  // Statut du sprint
+  status String @default("PLANNED") // PLANNED, ACTIVE, COMPLETED, CANCELLED
+
+  // Métadonnées
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items Item[] // Les items assignés à ce sprint
+
+  @@index([startDate])
+  @@index([status])
+  @@map("sprints")
+}
+
+////////////////////////
+/////     file     /////
+////////////////////////
+
+model File {
+  id         String   @id @default(cuid())
+  name       String // Nom du fichier 
+  order      Int?     @default(0) // Pour tri personnalisé
+  path       String? // Chemin du fichier dans le système de fichiers
+  type       String? //dossier or fichier
+  fileType   String // page, composant, lib,  type, use, store, hoock, config, doc, data, other, ...
+  mimeType   String? // Type MIME du fichier exemple: txt, tsx, ts, json, css, png jpg, pdf,  
+  role       String?
+  dependance String[] //
+  content    String // texte brut (code source, markdown, etc.) 
+  version    Int?     @default(1) // Version du fichier pour le versioning
+
+  // Relation avec l'item parent (task, feature, etc.)
+  itemId    String
+  item      Item    @relation(fields: [itemId], references: [id])
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id])
+  // Relations réflexives pour les dossiers/sous-fichiers
+  parentId  String?
+  parent    File?   @relation("FileHierarchy", fields: [parentId], references: [id])
+  children  File[]  @relation("FileHierarchy")
+
+  // Métadonnées
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+
+  @@index([itemId])
+  @@index([parentId])
+  @@index([name])
+  @@index([type])
+  @@map("files")
+}
+
+////////////////////////
+/////     Blog     /////
+////////////////////////
+
+// Responsabilités: Modèles pour système de blog complet
+// - Gestion des posts avec catégories et tags
+// - Système de commentaires plat (sans hiérarchie)
+// - Réactions (likes, vues)
+// - Gestion des médias
+// - SEO et métadonnées
+// Components: Prisma Client, PostgreSQL
+
+model Post {
+  id              String    @id @default(cuid())
+  title           String
+  excerpt         String? // Résumé du post
+  content         String?
+  slug            String    @unique
+  status          String    @default("DRAFT") // DRAFT, PUBLISHED,ARCHIVED,SCHEDULED
+  publishedAt     DateTime?
+  // Organisation
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id])
+  // SEO
+  metaDescription Json?
+  keywords        String[] // Tags SEO
+  // Relations
+  authorId        String
+  author          User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  comments        Comment[]
+
+  // Métadonnées
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([publishedAt])
+  @@map("posts")
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  content   String
+  postId    String
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([postId])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  order       Int        @default(0) // Pour tri personnalisé
+  slug        String     @unique
+  description String?
+  color       String? // Code couleur hex pour UI
+  icon        String? // Emoji ou nom d'icône
+  coverImage  String?
+  // Hiérarchie optionnelle
+  parentId    String?
+  parent      Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryHierarchy")
+  // Statistiques
+  postCount   Int        @default(0)
+
+  // Relations
+  posts Post[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Notification {
+  id            String   @id @default(cuid())
+  userId        String
+  type          String?
+  title         String
+  message       String
+  relatedItemId String?
+  isRead        Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@index([createdAt])
+  @@map("notification")
+}
